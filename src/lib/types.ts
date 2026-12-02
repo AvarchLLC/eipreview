@@ -51,6 +51,13 @@ export interface ProposalData {
 
 export type ProposalField = keyof ProposalData;
 
+export interface PrCommit {
+  sha: string;
+  message: string;
+  author: string;
+  date: string;
+}
+
 export interface ImportedPr {
   repo: string;
   prNumber: number;
@@ -60,4 +67,6 @@ export interface ImportedPr {
   prState: "merged" | "draft" | "closed" | "open";
   filename: string;
   proposalFiles?: string[];
+  headSha?: string;
+  commitSha?: string;
 }

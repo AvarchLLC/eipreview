@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, BookOpen, ExternalLink, Github, GitPullRequest, Heart, Info, Moon, Sun, X } from "lucide-react";
+import { ArrowLeft, BookOpen, ExternalLink, GitCommitHorizontal, Github, GitPullRequest, Heart, Info, Loader2, Moon, Sun, X } from "lucide-react";
 import { Toolbar } from "./components/Toolbar";
 import { Editor } from "./components/Editor";
 import { OutputPane } from "./components/OutputPane";
@@ -14,7 +14,7 @@ import { useTheme } from "./hooks/useTheme";
 import { EMPTY_PROPOSAL, generateMarkdown, parseMarkdown } from "./lib/markdown";
 import { validateProposal } from "./lib/validation";
 import { fixMarkdownFormatting } from "./lib/markdownLint";
-import { fetchProposal, importPr, repoFromFilename } from "./lib/github";
+import { fetchPrCommits, fetchPrFileAtCommit, fetchProposal, importPr, repoFromFilename } from "./lib/github";
 import { parseCurrentRoute, buildRouteUrl } from "./lib/routes";
 import {
   loadDraft,
@@ -28,6 +28,7 @@ import {
 import { decompressDraft } from "./lib/draftShare";
 import type {
   ImportedPr,
+  PrCommit,
   ProposalData,
   ProposalField,
   RepoKind,
@@ -138,6 +139,8 @@ export default function App() {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importedPr, setImportedPr] = useState<ImportedPr | null>(null);
+  const [prCommits, setPrCommits] = useState<PrCommit[]>([]);
+  const [switchingCommit, setSwitchingCommit] = useState(false);
 
   const [isMobile, setIsMobile] = useState(false);
 
@@ -278,7 +281,12 @@ export default function App() {
 
   // Core Import Logic (with optional parameter overrides for deep links & URL changes)
   const doImport = useCallback(
-    async (overrideQuery?: string, overrideTab?: TabMode, overrideRepo?: RepoKind) => {
+    async (
+      overrideQuery?: string,
+      overrideTab?: TabMode,
+      overrideRepo?: RepoKind,
+      overrideCommit?: string
+    ) => {
       const activeTab = overrideTab || tab;
       const activeRepo = overrideRepo || repo;
       const raw = overrideQuery !== undefined ? overrideQuery : importQuery;
@@ -291,15 +299,30 @@ export default function App() {
       setImportError(null);
       try {
         if (activeTab === "pr") {
-          const pr = await importPr(activeRepo, q);
+          const pr = await importPr(activeRepo, q, overrideCommit);
           setMarkdown(pr.markdown);
           setData({ ...EMPTY_PROPOSAL, ...parseMarkdown(pr.markdown) });
           setLastEdited("code");
           const r = repoFromFilename(pr.filename);
           setRepo(r);
           setImportedPr(pr);
-          // Canonical URL for PR review
-          window.history.replaceState(null, "", `/review/${q}`);
+          setPrCommits([]);
+          // Canonical URL for PR review (preserving ?commit= if viewing a specific commit)
+          const nextUrl = buildRouteUrl({
+            page: "editor",
+            tab: "pr",
+            repo: r,
+            query: q,
+            commit:
+              overrideCommit && overrideCommit !== pr.headSha
+                ? overrideCommit
+                : undefined,
+          });
+          window.history.replaceState(null, "", nextUrl);
+          // Best-effort fetch of commit history for commit switcher
+          fetchPrCommits(r, q).then((commits) => {
+            setPrCommits(commits);
+          });
         } else {
           const r = await fetchProposal(activeRepo, q);
           setMarkdown(r.markdown);
@@ -307,6 +330,7 @@ export default function App() {
           setLastEdited("code");
           setRepo(r.repo);
           setImportedPr(null);
+          setPrCommits([]);
           // Canonical URL for proposal import (e.g. /eip/1559)
           window.history.replaceState(null, "", `/${r.repo}/${q}`);
         }
@@ -319,6 +343,52 @@ export default function App() {
       }
     },
     [importQuery, tab, repo]
+  );
+
+  // Switch active commit in an imported PR
+  const handleSelectCommit = useCallback(
+    async (sha: string) => {
+      if (!importedPr || sha === importedPr.commitSha) return;
+      setSwitchingCommit(true);
+      setImportError(null);
+      try {
+        const md = await fetchPrFileAtCommit(repo, sha, importedPr.filename);
+        setMarkdown(md);
+        setData({ ...EMPTY_PROPOSAL, ...parseMarkdown(md) });
+        setLastEdited("code");
+        const updatedPr: ImportedPr = { ...importedPr, commitSha: sha };
+        setImportedPr(updatedPr);
+
+        const nextUrl = buildRouteUrl({
+          page: "editor",
+          tab: "pr",
+          repo,
+          query: String(importedPr.prNumber),
+          commit: sha !== importedPr.headSha ? sha : undefined,
+        });
+        window.history.replaceState(null, "", nextUrl);
+
+        if (validated || showValidation) {
+          const result = validateProposal(md, {
+            repo,
+            filename: importedPr.filename,
+            prAuthor: importedPr.prAuthor,
+            proposalFiles: importedPr.proposalFiles,
+          });
+          setMessages(result.messages);
+          setValidated(result.messages.every((m) => m.level !== "error"));
+        } else {
+          setValidated(false);
+          setMessages([]);
+        }
+        setToastMessage({ text: `Switched to commit ${sha.slice(0, 7)}` });
+      } catch (err) {
+        setImportError(err instanceof Error ? err.message : "Failed to switch commit");
+      } finally {
+        setSwitchingCommit(false);
+      }
+    },
+    [importedPr, repo, validated, showValidation]
   );
 
   // Tab switching from Toolbar with canonical URL updates
@@ -384,10 +454,10 @@ export default function App() {
     [tab, importQuery, clearValidation]
   );
 
-  // Auto-fetch if initial URL contained an ID (e.g. /eip/1559 or /review/12660)
+  // Auto-fetch if initial URL contained an ID (e.g. /eip/1559 or /review/12660?commit=abc)
   useEffect(() => {
     if (initialRoute.page === "editor" && initialRoute.query) {
-      doImport(initialRoute.query, initialRoute.tab, initialRoute.repo);
+      doImport(initialRoute.query, initialRoute.tab, initialRoute.repo, initialRoute.commit);
     }
   }, []);
 
@@ -720,8 +790,12 @@ export default function App() {
                 {importedPr && (
                   <PrBanner
                     pr={importedPr}
+                    commits={prCommits}
+                    switchingCommit={switchingCommit}
+                    onSelectCommit={handleSelectCommit}
                     onBackToPrList={() => {
                       setImportedPr(null);
+                      setPrCommits([]);
                       setImportQuery("");
                       clearValidation();
                       window.history.pushState(null, "", "/review");
@@ -1019,7 +1093,19 @@ function Logo() {
   );
 }
 
-function PrBanner({ pr, onBackToPrList }: { pr: ImportedPr; onBackToPrList?: () => void }) {
+function PrBanner({
+  pr,
+  commits,
+  switchingCommit,
+  onSelectCommit,
+  onBackToPrList,
+}: {
+  pr: ImportedPr;
+  commits: PrCommit[];
+  switchingCommit?: boolean;
+  onSelectCommit?: (sha: string) => void;
+  onBackToPrList?: () => void;
+}) {
   const tone =
     pr.prState === "merged"
       ? "text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40"
@@ -1028,6 +1114,9 @@ function PrBanner({ pr, onBackToPrList }: { pr: ImportedPr; onBackToPrList?: () 
       : pr.prState === "draft"
       ? "text-muted border-border bg-card"
       : "text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40";
+
+  const activeSha = pr.commitSha || pr.headSha;
+  const isHistorical = Boolean(activeSha && pr.headSha && activeSha !== pr.headSha);
 
   return (
     <div className="mb-4 rounded-xl border border-border bg-card p-3.5 shadow-xs">
@@ -1047,6 +1136,11 @@ function PrBanner({ pr, onBackToPrList }: { pr: ImportedPr; onBackToPrList?: () 
             {pr.prState}
           </span>
           <span className="font-mono text-[11px] text-muted">{pr.filename}</span>
+          {isHistorical && (
+            <span className="rounded-md border border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+              Historical Commit
+            </span>
+          )}
         </div>
 
         {onBackToPrList && (
@@ -1061,8 +1155,39 @@ function PrBanner({ pr, onBackToPrList }: { pr: ImportedPr; onBackToPrList?: () 
       </div>
 
       {pr.prTitle && <p className="mt-1.5 text-xs text-body font-medium">{pr.prTitle}</p>}
+
+      {commits.length > 0 && onSelectCommit && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted">
+            {switchingCommit ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-500" />
+            ) : (
+              <GitCommitHorizontal className="h-3.5 w-3.5 text-violet-500" />
+            )}
+            <span>Commit:</span>
+          </span>
+          <select
+            value={activeSha || ""}
+            disabled={switchingCommit}
+            onChange={(e) => onSelectCommit(e.target.value)}
+            aria-label="Select PR commit"
+            className="max-w-full sm:max-w-md rounded-lg border border-border bg-bg px-2.5 py-1 text-[11px] font-mono text-fg outline-none focus:border-violet-500/60 cursor-pointer disabled:opacity-50"
+          >
+            {commits.map((c) => {
+              const isHead = c.sha === pr.headSha;
+              const shortMsg = c.message.length > 52 ? `${c.message.slice(0, 52)}…` : c.message;
+              return (
+                <option key={c.sha} value={c.sha}>
+                  {c.sha.slice(0, 7)} — {shortMsg}{isHead ? " (latest)" : ""}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+      )}
+
       {pr.proposalFiles && pr.proposalFiles.length > 1 && (
-        <p className="mt-1 text-[11px] text-muted">
+        <p className="mt-1.5 text-[11px] text-muted">
           Reviewing {pr.filename.split("/").pop()} ({pr.proposalFiles.length} files in PR).
         </p>
       )}

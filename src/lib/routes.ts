@@ -5,6 +5,7 @@ export interface ParsedRoute {
   tab: TabMode;
   repo: RepoKind;
   query?: string;
+  commit?: string;
 }
 
 /**
@@ -25,6 +26,7 @@ export function parseCurrentRoute(): ParsedRoute {
   const searchParams = new URLSearchParams(window.location.search);
   const repoParam = (searchParams.get("repo")?.toLowerCase() || "") as RepoKind;
   const initialRepo: RepoKind = repoParam === "erc" || repoParam === "rip" ? repoParam : "eip";
+  const commitParam = searchParams.get("commit")?.trim() || undefined;
 
   // 1. Landing / About Page
   if (path === "/" || path === "" || path === "/about") {
@@ -47,7 +49,7 @@ export function parseCurrentRoute(): ParsedRoute {
   ) {
     const parts = path.split("/").filter(Boolean);
     const id = parts[1] && /^\d+$/.test(parts[1]) ? parts[1] : undefined;
-    return { page: "editor", tab: "pr", repo: initialRepo, query: id };
+    return { page: "editor", tab: "pr", repo: initialRepo, query: id, commit: commitParam };
   }
 
   // 4. Direct EIP import (/eip/:id)
@@ -87,6 +89,7 @@ export function buildRouteUrl(state: {
   tab: TabMode;
   repo: RepoKind;
   query?: string;
+  commit?: string;
 }): string {
   if (state.page === "landing") return "/";
 
@@ -96,7 +99,8 @@ export function buildRouteUrl(state: {
 
   if (state.tab === "pr") {
     if (state.query && /^\d+$/.test(state.query.trim())) {
-      return `/review/${state.query.trim()}`;
+      const base = `/review/${state.query.trim()}`;
+      return state.commit ? `${base}?commit=${encodeURIComponent(state.commit)}` : base;
     }
     return "/review";
   }

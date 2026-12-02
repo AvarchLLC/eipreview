@@ -1,4 +1,4 @@
-import type { ImportedPr, RepoKind } from "./types";
+import type { ImportedPr, PrCommit, RepoKind } from "./types";
 
 // All requests go straight to GitHub from the browser. raw.githubusercontent.com
 // and api.github.com both send permissive CORS headers, so no backend is needed.
@@ -48,7 +48,11 @@ interface RawPrMeta {
 }
 
 /** Import a pull request's proposal file, fully client-side with resilient fallback. */
-export async function importPr(repo: RepoKind, pr: string): Promise<ImportedPr & { markdown: string }> {
+export async function importPr(
+  repo: RepoKind,
+  pr: string,
+  commitSha?: string
+): Promise<ImportedPr & { markdown: string }> {
   const target = REPO_NAME[repo];
   const headers: HeadersInit = { Accept: "application/vnd.github+json" };
 
@@ -181,10 +185,12 @@ export async function importPr(repo: RepoKind, pr: string): Promise<ImportedPr &
     throw new Error(`No EIP/ERC/RIP Markdown file found in PR #${pr}`);
   }
 
+  const targetSha = commitSha?.trim() || meta.headSha;
+
   // 4. Stage 4: Fetch raw proposal markdown content (raw.githubusercontent.com is not rate limited)
-  const rawRes = await fetch(`https://raw.githubusercontent.com/${target}/${meta.headSha}/${primary}`);
+  const rawRes = await fetch(`https://raw.githubusercontent.com/${target}/${targetSha}/${primary}`);
   if (!rawRes.ok) {
-    throw new Error(`Could not fetch proposal content for ${primary} at commit ${meta.headSha.slice(0, 7)}`);
+    throw new Error(`Could not fetch proposal content for ${primary} at commit ${targetSha.slice(0, 7)}`);
   }
   const markdown = await rawRes.text();
 
@@ -197,8 +203,48 @@ export async function importPr(repo: RepoKind, pr: string): Promise<ImportedPr &
     prState: meta.state,
     filename: primary,
     proposalFiles: proposalFiles.length > 1 ? proposalFiles : undefined,
+    headSha: meta.headSha,
+    commitSha: targetSha,
     markdown,
   };
+}
+
+/** Fetch the list of commits for a PR (best-effort; returns [] if rate-limited). */
+export async function fetchPrCommits(repo: RepoKind, pr: string | number): Promise<PrCommit[]> {
+  const target = REPO_NAME[repo];
+  try {
+    const res = await fetch(`https://api.github.com/repos/${target}/pulls/${pr}/commits?per_page=100`, {
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (!Array.isArray(data)) return [];
+    return data
+      .map((c: any) => ({
+        sha: String(c.sha || ""),
+        message: String(c.commit?.message || "").split("\n")[0].trim() || "(no message)",
+        author: c.author?.login || c.commit?.author?.name || "unknown",
+        date: c.commit?.author?.date || "",
+      }))
+      .filter((c) => Boolean(c.sha))
+      .reverse(); // newest first
+  } catch {
+    return [];
+  }
+}
+
+/** Fetch a proposal file at a specific commit SHA via raw.githubusercontent.com (no rate limit). */
+export async function fetchPrFileAtCommit(
+  repo: RepoKind,
+  commitSha: string,
+  filename: string
+): Promise<string> {
+  const target = REPO_NAME[repo];
+  const res = await fetch(`https://raw.githubusercontent.com/${target}/${commitSha}/${filename}`);
+  if (!res.ok) {
+    throw new Error(`Could not load ${filename} at commit ${commitSha.slice(0, 7)}`);
+  }
+  return res.text();
 }
 
 /** Which repo a PR path belongs to, for picking the rule set. */
