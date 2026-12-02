@@ -22,6 +22,8 @@ export interface ValidationResult {
 export interface ValidateOptions {
   repo?: RepoKind;
   filename?: string;
+  prAuthor?: string;
+  proposalFiles?: string[];
 }
 
 export interface ProposalData {

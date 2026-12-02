@@ -509,8 +509,10 @@ export default function App() {
     setValidating(true);
     setShowValidation(true);
     const filename = tab === "pr" ? importedPr?.filename : undefined;
+    const prAuthor = tab === "pr" ? importedPr?.prAuthor : undefined;
+    const proposalFiles = tab === "pr" ? importedPr?.proposalFiles : undefined;
     window.setTimeout(() => {
-      const result = validateProposal(markdown, { repo, filename });
+      const result = validateProposal(markdown, { repo, filename, prAuthor, proposalFiles });
       setMessages(result.messages);
       setValidated(result.messages.every((m) => m.level !== "error"));
       setValidating(false);

@@ -14,6 +14,8 @@ import type {
   ValidationResult,
   ValidateOptions,
 } from "./types";
+import { lintMarkdownBody } from "./markdownLint";
+import { checkCommonTypos, checkGovernance, checkRelativeLinksAndAssets } from "./governanceLint";
 
 // ── Constants ──
 
@@ -48,10 +50,12 @@ const TITLE_CASE_SMALL_WORDS = new Set([
   "at", "to", "by", "of", "with", "from", "up", "as", "into", "via",
 ]);
 
-const MAGICIANS_URL_PATTERN = /^https:\/\/ethereum-magicians\.org\/t\//;
+const MAGICIANS_URL_PATTERN = /^https:\/\/ethereum-magicians\.org\/t\/[^/]+\/\d+$/;
 
 const DISALLOWED_LINK_PATTERNS: Array<{ pattern: RegExp; name: string }> = [
   { pattern: /https?:\/\/(www\.)?eips\.ethereum\.org/gi, name: "eips.ethereum.org (use relative links)" },
+  { pattern: /https?:\/\/(www\.)?ercs\.ethereum\.org/gi, name: "ercs.ethereum.org (use relative links)" },
+  { pattern: /https?:\/\/(www\.)?github\.com\/ethereum\/(EIPs|ERCs)\/(blob|tree)\//gi, name: "github.com/ethereum/EIPs|ERCs (use relative links)" },
   { pattern: /https?:\/\/ethresear\.ch/gi, name: "ethresear.ch" },
   { pattern: /https?:\/\/hackmd\.io/gi, name: "hackmd.io" },
   { pattern: /https?:\/\/etherscan\.io/gi, name: "etherscan.io" },
@@ -70,37 +74,44 @@ function lineOf(md: string, index: number): number {
 
 // ── Parsing ──
 
-interface FrontmatterField { key: string; value: string; line: number }
+interface FrontmatterField { key: string; value: string; rawValue: string; line: number }
 interface ParsedFrontmatter {
   fields: FrontmatterField[];
   fieldMap: Map<string, string>;
   lineMap: Map<string, number>;
+  duplicates: Array<{ key: string; line: number }>;
 }
 
 function parseFrontmatter(md: string): { fm: ParsedFrontmatter; body: string; bodyStart: number } | null {
-  const match = md.match(/^---\n([\s\S]*?)\n---/);
+  const match = md.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   if (!match) return null;
 
   const raw = match[1];
   const bodyStart = match[0].length;
   const body = md.slice(bodyStart);
-  const lines = raw.split("\n");
+  const lines = raw.split(/\r?\n/);
   const fields: FrontmatterField[] = [];
   const fieldMap = new Map<string, string>();
   const lineMap = new Map<string, number>();
+  const duplicates: Array<{ key: string; line: number }> = [];
 
   for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(/^([a-z][a-z0-9-]*):\s*(.*)/i);
+    const m = lines[i].match(/^([a-z][a-z0-9-]*):(.*)$/i);
     if (m) {
       const key = m[1].toLowerCase();
+      const rawValue = m[2];
+      const value = rawValue.trim();
       const docLine = i + 2; // `---` is line 1
-      fields.push({ key, value: m[2].trim(), line: docLine });
-      fieldMap.set(key, m[2].trim());
-      lineMap.set(key, docLine);
+      if (fieldMap.has(key)) {
+        duplicates.push({ key, line: docLine });
+      }
+      fields.push({ key, value, rawValue, line: docLine });
+      fieldMap.set(key, value);
+      if (!lineMap.has(key)) lineMap.set(key, docLine);
     }
   }
 
-  return { fm: { fields, fieldMap, lineMap }, body, bodyStart };
+  return { fm: { fields, fieldMap, lineMap, duplicates }, body, bodyStart };
 }
 
 interface Section { heading: string; content: string; line: number }
@@ -182,6 +193,14 @@ export function validateProposal(md: string, opts: ValidateOptions = {}): Valida
   if (JSON.stringify(ordered) !== JSON.stringify(actual)) {
     m.push({ level: "error", category: "ci", message: `Preamble fields are out of order. Expected: ${ordered.join(", ")}`, section: "Preamble", field: "order", line: fm.fields[0]?.line });
   }
+  for (const dup of fm.duplicates) {
+    m.push({ level: "error", category: "ci", message: `Duplicate preamble field: "${dup.key}"`, section: "Preamble", field: dup.key, line: dup.line });
+  }
+  for (const f of fm.fields) {
+    if (f.rawValue !== f.rawValue.trimEnd()) {
+      m.push({ level: "warning", category: "ci", message: `Trailing whitespace in preamble field "${f.key}"`, section: "Preamble", field: f.key, line: f.line });
+    }
+  }
   const known = new Set(order);
   for (const f of fm.fields) {
     if (!known.has(f.key)) {
@@ -213,8 +232,11 @@ export function validateProposal(md: string, opts: ValidateOptions = {}): Valida
   const title = g("title");
   if (title) {
     const tl = ln("title");
+    if (title.length < 2) m.push({ level: "error", category: "ci", message: `Title must be at least 2 characters`, section: "Preamble", field: "title", line: tl });
     if (title.length > 44) m.push({ level: "error", category: "ci", message: `Title is ${title.length} characters, the maximum is 44`, section: "Preamble", field: "title", line: tl });
-    if (/\bstandard\b/i.test(title)) m.push({ level: "error", category: "ci", message: `Title must not contain the word "standard"`, section: "Preamble", field: "title", line: tl });
+    if (title.includes(":")) m.push({ level: "error", category: "ci", message: `Title should not contain a colon (":")`, section: "Preamble", field: "title", line: tl });
+    if (/\bstandar\w*\b/i.test(title)) m.push({ level: "error", category: "ci", message: `Title must not contain the word "standard"`, section: "Preamble", field: "title", line: tl });
+    if (/\b(eip|erc)\s*\d+\b/i.test(title)) m.push({ level: "error", category: "ci", message: `Proposals in title must be referenced as "EIP-N" or "ERC-N" with a hyphen`, section: "Preamble", field: "title", line: tl });
     if (/\beip[- ]?\d+/i.test(title)) m.push({ level: "warning", category: "authoring", message: `Title should not contain the EIP number`, section: "Preamble", field: "title", line: tl });
     if (!isTitleCase(title)) m.push({ level: "warning", category: "authoring", message: `Title should be in Title Case`, section: "Preamble", field: "title", line: tl });
     if (/[.!?]$/.test(title.trim())) m.push({ level: "warning", category: "authoring", message: `Title should be a few words, not a sentence (remove the trailing punctuation)`, section: "Preamble", field: "title", line: tl });
@@ -224,9 +246,11 @@ export function validateProposal(md: string, opts: ValidateOptions = {}): Valida
   const description = g("description");
   if (description) {
     const dl = ln("description");
+    if (description.length < 2) m.push({ level: "error", category: "ci", message: `Description must be at least 2 characters`, section: "Preamble", field: "description", line: dl });
     if (description.length > 140) m.push({ level: "error", category: "ci", message: `Description is ${description.length} characters, the maximum is 140`, section: "Preamble", field: "description", line: dl });
     if (description.includes(":")) m.push({ level: "warning", category: "ci", message: `Description should not contain a colon`, section: "Preamble", field: "description", line: dl });
-    if (/\bstandard\b/i.test(description)) m.push({ level: "error", category: "ci", message: `Description must not contain the word "standard"`, section: "Preamble", field: "description", line: dl });
+    if (/\bstandar\w*\b/i.test(description)) m.push({ level: "error", category: "ci", message: `Description must not contain the word "standard"`, section: "Preamble", field: "description", line: dl });
+    if (/\b(eip|erc)\s*\d+\b/i.test(description)) m.push({ level: "error", category: "ci", message: `Proposals in description must be referenced as "EIP-N" or "ERC-N" with a hyphen`, section: "Preamble", field: "description", line: dl });
     if (/\.\s+[A-Z]/.test(description)) m.push({ level: "warning", category: "authoring", message: `Description should be a single sentence`, section: "Preamble", field: "description", line: dl });
   }
 
@@ -395,11 +419,93 @@ export function validateProposal(md: string, opts: ValidateOptions = {}): Valida
     }
   }
 
-  // Prose
-  const badEip = body.match(/\bEIP\s+\d+\b/i);
-  if (badEip) m.push({ level: "warning", category: "ci", message: `Reference EIPs as "EIP-N" with a hyphen, not "EIP N"`, section: "Prose & Style", line: lineOf(md, bodyStart + (badEip.index ?? 0)) });
-  const latex = body.match(/\$[^$]+\$/) || body.match(/\\\(.*?\\\)/);
+  // Prose & eipw markdown lints
+  const bodyWithoutFences = body.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, (match) =>
+    match.replace(/[^\n]/g, " ")
+  );
+  const firstNonEmptyBodyLine = body.split(/\r?\n/).find((l) => l.trim() !== "");
+  if (firstNonEmptyBodyLine && !/^##\s+/.test(firstNonEmptyBodyLine)) {
+    m.push({
+      level: "error",
+      category: "ci",
+      message: `First content after frontmatter must be a section heading (e.g. "## Abstract")`,
+      section: "Sections",
+      line: lineOf(md, bodyStart),
+    });
+  }
+
+  const badRef = bodyWithoutFences.match(/\b(eip|erc)\s*\d+\b/i);
+  if (badRef) {
+    const prefix = badRef[1].toUpperCase();
+    m.push({
+      level: "error",
+      category: "ci",
+      message: `Reference proposals as "${prefix}-N" with a hyphen, not "${badRef[0]}"`,
+      section: "Prose & Style",
+      line: lineOf(md, bodyStart + (badRef.index ?? 0)),
+    });
+  }
+
+  const backtickRef = bodyWithoutFences.match(/`(eip|erc)-\d+`/i);
+  if (backtickRef) {
+    m.push({
+      level: "error",
+      category: "ci",
+      message: `Proposal reference ${backtickRef[0]} must not be wrapped in backticks`,
+      section: "Prose & Style",
+      line: lineOf(md, bodyStart + (backtickRef.index ?? 0)),
+    });
+  }
+
+  const smartQuote = bodyWithoutFences.match(/[\u201C\u201D\u2018\u2019]/);
+  if (smartQuote) {
+    m.push({
+      level: "error",
+      category: "ci",
+      message: `Smart/curly quotes (${smartQuote[0]}) are not allowed; use straight quotes (" or ') instead`,
+      section: "Prose & Style",
+      line: lineOf(md, bodyStart + (smartQuote.index ?? 0)),
+    });
+  }
+
+  const cslRe = /```csl-json\s*\n([\s\S]*?)```/g;
+  let cslMatch: RegExpExecArray | null;
+  while ((cslMatch = cslRe.exec(body)) !== null) {
+    try {
+      JSON.parse(cslMatch[1]);
+    } catch {
+      m.push({
+        level: "error",
+        category: "ci",
+        message: `Invalid JSON inside \`csl-json\` citation block`,
+        section: "Prose & Style",
+        line: lineOf(md, bodyStart + cslMatch.index),
+      });
+    }
+  }
+
+  const latex = bodyWithoutFences.match(/\$[^$]+\$/) || bodyWithoutFences.match(/\\\(.*?\\\)/);
   if (latex) m.push({ level: "warning", category: "authoring", message: `LaTeX math ($...$) renders literally, use code spans like \`2**24\` instead`, section: "Prose & Style", line: lineOf(md, bodyStart + (latex.index ?? 0)) });
+
+  // Markdownlint rules (config/.markdownlint.yaml parity)
+  const bodyStartLine = lineOf(md, bodyStart);
+  m.push(...lintMarkdownBody(md, body, bodyStartLine));
+
+  // CodeSpell common typos, relative link / HTMLProofer structural checks, & eip-review-bot governance
+  m.push(...checkCommonTypos(body, bodyStartLine));
+  m.push(...checkRelativeLinksAndAssets(body, bodyStartLine, repo));
+  m.push(
+    ...checkGovernance({
+      repo,
+      eipNumber: eip,
+      authorField: author,
+      status,
+      type,
+      category,
+      prAuthor: opts.prAuthor,
+      proposalFiles: opts.proposalFiles,
+    })
+  );
 
   // Links
   for (const { pattern, name } of DISALLOWED_LINK_PATTERNS) {
