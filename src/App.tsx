@@ -13,6 +13,7 @@ import { AboutPage } from "./components/AboutPage";
 import { useTheme } from "./hooks/useTheme";
 import { EMPTY_PROPOSAL, generateMarkdown, parseMarkdown } from "./lib/markdown";
 import { validateProposal } from "./lib/validation";
+import { fixMarkdownFormatting } from "./lib/markdownLint";
 import { fetchProposal, importPr, repoFromFilename } from "./lib/github";
 import { parseCurrentRoute, buildRouteUrl } from "./lib/routes";
 import {
@@ -519,6 +520,19 @@ export default function App() {
     }, 120);
   }, [markdown, repo, tab, importedPr, isDraftEmpty]);
 
+  const handleAutoFix = useCallback(() => {
+    const fixed = fixMarkdownFormatting(markdown);
+    setLastEdited("code");
+    setMarkdown(fixed);
+    const filename = tab === "pr" ? importedPr?.filename : undefined;
+    const prAuthor = tab === "pr" ? importedPr?.prAuthor : undefined;
+    const proposalFiles = tab === "pr" ? importedPr?.proposalFiles : undefined;
+    const result = validateProposal(fixed, { repo, filename, prAuthor, proposalFiles });
+    setMessages(result.messages);
+    setValidated(result.messages.every((m) => m.level !== "error"));
+    setToastMessage({ text: "Auto-fixed Markdown formatting & smart quotes." });
+  }, [markdown, repo, tab, importedPr]);
+
   const download = useCallback(() => {
     if (isDraftEmpty) return;
     const blob = new Blob([markdown], { type: "text/markdown" });
@@ -915,6 +929,7 @@ export default function App() {
           filename={tab === "pr" && importedPr ? importedPr.filename : undefined}
           eipNumber={data.eip}
           onJump={handleJump}
+          onAutoFix={handleAutoFix}
           onClose={() => setShowValidation(false)}
           onOpenGuide={() => {
             setShowValidation(false);

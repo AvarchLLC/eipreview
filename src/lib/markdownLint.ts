@@ -357,3 +357,126 @@ export function lintMarkdownBody(
 
   return messages;
 }
+
+/**
+ * Deterministic auto-fixer for common markdownlint & formatting CI errors:
+ * - MD018 / MD019 / MD023: Normalize ATX heading spacing and leading indent
+ * - MD022: Ensure blank lines above and below headings
+ * - MD031: Ensure blank lines above and below fenced code blocks
+ * - MD032: Ensure blank lines above and below lists
+ * - MD038: Trim spaces inside inline code spans
+ * - Smart quotes: Convert curly quotes (“ ” ‘ ’) to straight quotes outside code
+ * - MD047: Ensure a single trailing newline
+ */
+export function fixMarkdownFormatting(fullMarkdown: string): string {
+  const normalized = fullMarkdown.replace(/\r\n/g, "\n");
+  const fmMatch = normalized.match(/^(---\n[\s\S]*?\n---\n?)/);
+  const frontmatter = fmMatch ? fmMatch[1] : "";
+  const body = fmMatch ? normalized.slice(frontmatter.length) : normalized;
+
+  const lines = body.split("\n");
+  const out: string[] = [];
+  let inFence = false;
+  let fenceChar = "";
+  let fenceLen = 0;
+
+  const isListLine = (s: string) => /^\s*(?:[-*+]|\d+[.)])\s+/.test(s);
+  const isFenceLine = (s: string) => {
+    const m = s.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+    return m ? { char: m[1][0], len: m[1].length, info: m[2] } : null;
+  };
+  const pushBlankIfNeeded = () => {
+    if (out.length > 0 && out[out.length - 1].trim() !== "") {
+      out.push("");
+    }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+
+    // Track fenced code blocks
+    const fence = isFenceLine(line);
+    if (fence) {
+      if (!inFence) {
+        pushBlankIfNeeded();
+        out.push(line);
+        inFence = true;
+        fenceChar = fence.char;
+        fenceLen = fence.len;
+      } else if (fence.char === fenceChar && fence.len >= fenceLen && fence.info.trim() === "") {
+        out.push(line);
+        inFence = false;
+        fenceChar = "";
+        fenceLen = 0;
+        if (i + 1 < lines.length && lines[i + 1].trim() !== "") {
+          out.push("");
+        }
+      } else {
+        out.push(line);
+      }
+      continue;
+    }
+
+    if (inFence) {
+      out.push(line);
+      continue;
+    }
+
+    // MD038: Trim leading/trailing spaces inside inline code spans, and convert smart quotes outside code
+    const parts = line.split(/(`[^`]*`)/g);
+    line = parts
+      .map((part) => {
+        if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
+          const inner = part.slice(1, -1);
+          if (inner.trim().length > 0 && !inner.startsWith("`") && !inner.endsWith("`")) {
+            return `\`${inner.trim()}\``;
+          }
+          return part;
+        }
+        return part
+          .replace(/[\u201C\u201D]/g, '"')
+          .replace(/[\u2018\u2019]/g, "'");
+      })
+      .join("");
+
+    // MD023 / MD018 / MD019: Normalize ATX headings
+    const headingMatch = line.match(/^\s*(#{1,6})[ \t]*(.*)$/);
+    if (headingMatch && !isListLine(line)) {
+      const hashes = headingMatch[1];
+      const text = headingMatch[2].trim();
+      line = text ? `${hashes} ${text}` : line;
+      pushBlankIfNeeded();
+      out.push(line);
+      if (i + 1 < lines.length && lines[i + 1].trim() !== "") {
+        out.push("");
+      }
+      continue;
+    }
+
+    // MD032: Blank lines around lists
+    if (isListLine(line)) {
+      const prev = out.length > 0 ? out[out.length - 1] : "";
+      if (out.length > 0 && prev.trim() !== "" && !isListLine(prev) && !/^\s{2,}/.test(prev)) {
+        out.push("");
+      }
+      out.push(line);
+      if (i + 1 < lines.length) {
+        const next = lines[i + 1];
+        if (next.trim() !== "" && !isListLine(next) && !/^\s{2,}/.test(next)) {
+          out.push("");
+        }
+      }
+      continue;
+    }
+
+    out.push(line);
+  }
+
+  // Recombine frontmatter + body and ensure single trailing newline (MD047)
+  const fmClean = frontmatter ? (frontmatter.endsWith("\n") ? frontmatter : `${frontmatter}\n`) : "";
+  const bodyClean = out.join("\n").replace(/^\n+/, "\n").replace(/\n+$/, "");
+  if (!fmClean) {
+    return bodyClean ? `${bodyClean}\n` : "";
+  }
+  return bodyClean ? `${fmClean}${bodyClean.startsWith("\n") ? "" : "\n"}${bodyClean}\n` : fmClean;
+}

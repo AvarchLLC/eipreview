@@ -9,6 +9,7 @@ import {
   FileCode,
   Info,
   ListTree,
+  Wand2,
   X,
 } from "lucide-react";
 import type { RepoKind, ValidationMessage } from "../lib/types";
@@ -23,6 +24,7 @@ interface Props {
   filename?: string;
   eipNumber?: string;
   onJump: (item: ValidationMessage) => void;
+  onAutoFix?: () => void;
   onClose: () => void;
   onOpenGuide: () => void;
 }
@@ -41,11 +43,28 @@ export function ValidationDialog({
   filename,
   eipNumber,
   onJump,
+  onAutoFix,
   onClose,
   onOpenGuide,
 }: Props) {
   const [activeTab, setActiveTab] = useState<"findings" | "markdown">("findings");
   const [copied, setCopied] = useState(false);
+
+  const AUTO_FIXABLE_FIELDS = new Set([
+    "MD018",
+    "MD019",
+    "MD022",
+    "MD023",
+    "MD031",
+    "MD032",
+    "MD038",
+    "MD047",
+  ]);
+  const hasAutoFixable = messages.some(
+    (m) =>
+      (m.field && AUTO_FIXABLE_FIELDS.has(m.field)) ||
+      m.message.includes("Smart/curly quotes")
+  );
 
   const counts = {
     error: messages.filter((m) => m.level === "error").length,
@@ -290,6 +309,16 @@ export function ValidationDialog({
           </button>
 
           <div className="flex items-center gap-2">
+            {onAutoFix && hasAutoFixable && (
+              <button
+                onClick={onAutoFix}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-all duration-150 active:scale-95 cursor-pointer"
+                title="Automatically fix blank lines around headings/code/lists, smart quotes, and trailing newlines"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                <span>Auto-fix Formatting</span>
+              </button>
+            )}
             <button
               onClick={handleCopyComment}
               className={cn(
