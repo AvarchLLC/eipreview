@@ -13,12 +13,13 @@ import {
 } from "lucide-react";
 import type { RepoKind } from "../lib/types";
 import { fetchOpenPrs, type PrFeedItem } from "../lib/prFeed";
+import { parsePrInput } from "../lib/routes";
 import { cn } from "../lib/cn";
 
 interface Props {
   repo: RepoKind;
   onSelectRepo: (r: RepoKind) => void;
-  onSelectPr: (prNumber: number) => void;
+  onSelectPr: (prNumber: number, repoOverride?: RepoKind, commitSha?: string) => void;
   loadingPrNumber?: number | null;
 }
 
@@ -220,9 +221,9 @@ export function PrExplorer({ repo, onSelectRepo, onSelectPr, loadingPrNumber }: 
 
   const handleDirectSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = directNumber.replace(/[^0-9]/g, "");
-    if (clean) {
-      onSelectPr(Number(clean));
+    const parsed = parsePrInput(directNumber);
+    if (parsed.prNumber) {
+      onSelectPr(Number(parsed.prNumber), parsed.repo, parsed.commitSha);
     }
   };
 
@@ -255,16 +256,16 @@ export function PrExplorer({ repo, onSelectRepo, onSelectPr, loadingPrNumber }: 
               type="text"
               value={directNumber}
               onChange={(e) => setDirectNumber(e.target.value)}
-              placeholder="Jump to PR #"
-              className="w-36 sm:w-44 rounded-xl border border-border bg-card py-2 pl-7 pr-3 text-xs text-fg placeholder:text-muted/60 outline-none transition-all focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/20"
+              placeholder="PR # or GitHub URL"
+              className="w-40 sm:w-52 rounded-xl border border-border bg-card py-2 pl-7 pr-3 text-xs text-fg placeholder:text-muted/60 outline-none transition-all focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/20"
             />
           </div>
           <button
             type="submit"
-            disabled={!directNumber.trim() || Boolean(loadingPrNumber)}
+            disabled={!parsePrInput(directNumber).prNumber || Boolean(loadingPrNumber)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 active:bg-violet-700 text-white font-semibold px-3.5 py-2 text-xs shadow-xs transition-all duration-150 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
-            {loadingPrNumber === Number(directNumber.replace(/[^0-9]/g, "")) ? (
+            {loadingPrNumber && loadingPrNumber === Number(parsePrInput(directNumber).prNumber) ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <span>Load PR</span>

@@ -114,3 +114,61 @@ export function buildRouteUrl(state: {
 
   return "/new";
 }
+
+export interface ParsedPrInput {
+  prNumber?: string;
+  repo?: RepoKind;
+  commitSha?: string;
+}
+
+/**
+ * Parses a raw PR search input: plain number (`12770`, `#12770`),
+ * GitHub PR/commit URL (`github.com/ethereum/ERCs/pull/1962/commits/<sha>`),
+ * or an eipreview.com URL (`/review/1962?commit=<sha>`).
+ */
+export function parsePrInput(raw: string): ParsedPrInput {
+  const trimmed = raw.trim();
+  if (!trimmed) return {};
+
+  // 1. GitHub PR URL (with optional /commits/<sha> or /changes/<sha>)
+  const ghMatch = trimmed.match(
+    /github\.com\/ethereum\/(eips|ercs|rips)\/pull\/(\d+)(?:\/(?:commits|changes)\/([0-9a-f]{7,40}))?/i
+  );
+  if (ghMatch) {
+    const r = ghMatch[1].toLowerCase();
+    const repo: RepoKind = r === "ercs" ? "erc" : r === "rips" ? "rip" : "eip";
+    return {
+      repo,
+      prNumber: ghMatch[2],
+      commitSha: ghMatch[3] || undefined,
+    };
+  }
+
+  // 2. eipreview.com / relative review URL
+  const reviewMatch = trimmed.match(/(?:\/review|\/pr)\/(\d+)(?:[/?#].*)?$/i);
+  if (reviewMatch) {
+    let repo: RepoKind | undefined;
+    let commitSha: string | undefined;
+    const qIdx = trimmed.indexOf("?");
+    if (qIdx !== -1) {
+      const sp = new URLSearchParams(trimmed.slice(qIdx));
+      const rp = sp.get("repo")?.toLowerCase();
+      if (rp === "eip" || rp === "erc" || rp === "rip") repo = rp;
+      const cm = sp.get("commit")?.trim();
+      if (cm && /^[0-9a-f]{7,40}$/i.test(cm)) commitSha = cm;
+    }
+    return {
+      repo,
+      prNumber: reviewMatch[1],
+      commitSha,
+    };
+  }
+
+  // 3. Plain number (e.g. "12770" or "#12770")
+  const numMatch = trimmed.match(/^#?(\d+)$/);
+  if (numMatch) {
+    return { prNumber: numMatch[1] };
+  }
+
+  return {};
+}

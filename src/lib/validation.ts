@@ -363,7 +363,7 @@ export function validateProposal(md: string, opts: ValidateOptions = {}): Valida
 
   // Normative language (eipw has no RFC 2119 lint, this is our authoring guidance)
   const keywordPattern = /\b(MUST NOT|MUST|REQUIRED|SHALL NOT|SHALL|SHOULD NOT|SHOULD|NOT RECOMMENDED|RECOMMENDED|OPTIONAL|MAY)\b/g;
-  let hasKeyword = false, hasBoilerplate = false, specLine: number | undefined;
+  let hasKeyword = false, hasBoilerplate = false, hasRfcLinks = false, specLine: number | undefined;
   const outside: Array<{ section: string; keyword: string; line: number }> = [];
   for (const sec of sections) {
     if (sec.heading === "Specification") specLine = sec.line;
@@ -372,13 +372,26 @@ export function validateProposal(md: string, opts: ValidateOptions = {}): Valida
       hasKeyword = true;
       if (sec.heading !== "Specification" && sec.heading !== "Copyright") for (const kw of matches) outside.push({ section: sec.heading, keyword: kw, line: sec.line });
     }
-    if (sec.content.includes("RFC 2119") && sec.content.includes("RFC 8174")) hasBoilerplate = true;
+    if (sec.content.includes("RFC 2119") && sec.content.includes("RFC 8174")) {
+      hasBoilerplate = true;
+      const has2119Link = /\[RFC\s*2119\]\(https?:\/\/(?:www\.)?rfc-editor\.org\/rfc\/rfc2119(?:\.html)?\)/i.test(sec.content);
+      const has8174Link = /\[RFC\s*8174\]\(https?:\/\/(?:www\.)?rfc-editor\.org\/rfc\/rfc8174(?:\.html)?\)/i.test(sec.content);
+      if (has2119Link && has8174Link) hasRfcLinks = true;
+    }
   }
   if (hasKeyword && !hasBoilerplate) {
     m.push({
       level: "warning",
       category: "authoring",
       message: `RFC 2119/8174 keywords are used but the boilerplate paragraph is missing from Specification`,
+      section: "Specification",
+      line: specLine,
+    });
+  } else if (hasBoilerplate && !hasRfcLinks) {
+    m.push({
+      level: "warning",
+      category: "authoring",
+      message: `RFC 2119/8174 boilerplate in Specification is missing markdown links to https://www.rfc-editor.org/rfc/rfc2119 and https://www.rfc-editor.org/rfc/rfc8174`,
       section: "Specification",
       line: specLine,
     });

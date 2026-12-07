@@ -425,8 +425,6 @@ export function AboutPage({ onNavigate, theme, onToggleTheme }: Props) {
             <AboutLogo />
             <span className="font-semibold text-fg">EIP Review</span>
             <span>·</span>
-            <span>Released under the MIT License</span>
-            <span>·</span>
             <span className="text-indigo-600 dark:text-indigo-400 font-medium">Open Source</span>
           </div>
 

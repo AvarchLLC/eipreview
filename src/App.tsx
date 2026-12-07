@@ -15,7 +15,7 @@ import { EMPTY_PROPOSAL, generateMarkdown, parseMarkdown } from "./lib/markdown"
 import { validateProposal } from "./lib/validation";
 import { fixMarkdownFormatting } from "./lib/markdownLint";
 import { fetchPrCommits, fetchPrFileAtCommit, fetchProposal, importPr, repoFromFilename } from "./lib/github";
-import { parseCurrentRoute, buildRouteUrl } from "./lib/routes";
+import { parseCurrentRoute, buildRouteUrl, parsePrInput } from "./lib/routes";
 import {
   loadDraft,
   saveDraft,
@@ -288,18 +288,34 @@ export default function App() {
       overrideCommit?: string
     ) => {
       const activeTab = overrideTab || tab;
-      const activeRepo = overrideRepo || repo;
+      let activeRepo = overrideRepo || repo;
       const raw = overrideQuery !== undefined ? overrideQuery : importQuery;
-      const q = raw.replace(/[^0-9]/g, "");
+
+      let q = "";
+      let targetCommit = overrideCommit;
+      if (activeTab === "pr") {
+        const parsed = parsePrInput(raw);
+        if (parsed.prNumber) {
+          q = parsed.prNumber;
+          if (parsed.repo && !overrideRepo) activeRepo = parsed.repo;
+          if (parsed.commitSha && !targetCommit) targetCommit = parsed.commitSha;
+          if (overrideQuery === undefined && raw.trim() !== q) {
+            setImportQuery(q);
+          }
+        }
+      } else {
+        q = raw.replace(/[^0-9]/g, "");
+      }
+
       if (!q) {
-        setImportError("Enter a number");
+        setImportError(activeTab === "pr" ? "Enter a PR # or GitHub PR URL" : "Enter a number");
         return;
       }
       setImporting(true);
       setImportError(null);
       try {
         if (activeTab === "pr") {
-          const pr = await importPr(activeRepo, q, overrideCommit);
+          const pr = await importPr(activeRepo, q, targetCommit);
           setMarkdown(pr.markdown);
           setData({ ...EMPTY_PROPOSAL, ...parseMarkdown(pr.markdown) });
           setLastEdited("code");
@@ -314,8 +330,8 @@ export default function App() {
             repo: r,
             query: q,
             commit:
-              overrideCommit && overrideCommit !== pr.headSha
-                ? overrideCommit
+              targetCommit && targetCommit !== pr.headSha
+                ? targetCommit
                 : undefined,
           });
           window.history.replaceState(null, "", nextUrl);
@@ -775,7 +791,9 @@ export default function App() {
           <PrExplorer
             repo={repo}
             onSelectRepo={handleRepoChange}
-            onSelectPr={(num) => doImport(String(num), "pr", repo)}
+            onSelectPr={(num, repoOverride, commitSha) =>
+              doImport(String(num), "pr", repoOverride || repo, commitSha)
+            }
             loadingPrNumber={importing && importQuery ? Number(importQuery) : null}
           />
         ) : (
@@ -948,8 +966,6 @@ export default function App() {
           <div className="pt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted">
             <div className="flex items-center gap-2 text-[11px]">
               <span>© 2026 EIP Review</span>
-              <span className="text-muted/40">·</span>
-              <span>Released under the MIT License</span>
               <span className="text-muted/40">·</span>
               <span className="text-indigo-600 dark:text-indigo-400 font-medium">Open Source</span>
             </div>

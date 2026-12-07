@@ -150,7 +150,23 @@ export async function importPr(
     console.info("PR diff inspection skipped:", err);
   }
 
-  // Strategy B: Try GitHub API /files endpoint if diff didn't find files
+  // Strategy A2: Try EIPsInsight authenticated import-pr endpoint (CORS-enabled, zero IP rate limit)
+  if (proposalFiles.length === 0) {
+    try {
+      const importUrl = `https://eipsinsight.com/api/eip-builder/import-pr?repo=${encodeURIComponent(target)}&pr=${encodeURIComponent(pr)}`;
+      const importRes = await fetch(importUrl);
+      if (importRes.ok) {
+        const importData = await importRes.json();
+        if (importData?.filename) {
+          proposalFiles.push(String(importData.filename));
+        }
+      }
+    } catch {
+      // Continue to Strategy B
+    }
+  }
+
+  // Strategy B: Try GitHub API /files endpoint if diff/import didn't find files
   if (proposalFiles.length === 0) {
     try {
       const filesRes = await fetch(`https://api.github.com/repos/${target}/pulls/${pr}/files?per_page=100`, { headers });
@@ -177,6 +193,19 @@ export async function importPr(
       const inferredNum = titleMatch[1];
       const inferredPath = RAW_PATH[repo](inferredNum);
       proposalFiles.push(inferredPath);
+    }
+  }
+
+  // Strategy D: Probe common placeholder filename (eip-0000.md / erc-0000.md / rip-0000.md) for new proposals
+  if (proposalFiles.length === 0 && meta.headSha) {
+    const placeholderPath = RAW_PATH[repo]("0000");
+    try {
+      const probeRes = await fetch(`https://raw.githubusercontent.com/${target}/${commitSha?.trim() || meta.headSha}/${placeholderPath}`, { method: "HEAD" });
+      if (probeRes.ok) {
+        proposalFiles.push(placeholderPath);
+      }
+    } catch {
+      // ignore
     }
   }
 

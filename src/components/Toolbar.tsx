@@ -110,8 +110,8 @@ export function Toolbar(p: Props) {
                 value={p.importQuery}
                 onChange={(e) => p.setImportQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && p.onImport()}
-                placeholder={p.tab === "pr" ? "GitHub PR number…" : `${p.repo.toUpperCase()} number (e.g. 1559)`}
-                className="w-52 sm:w-64 rounded-lg border border-border bg-card py-1.5 pl-8 pr-16 text-xs text-fg placeholder:text-muted/60 outline-none transition-all focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/20"
+                placeholder={p.tab === "pr" ? "PR # or GitHub PR/commit URL…" : `${p.repo.toUpperCase()} number (e.g. 1559)`}
+                className="w-56 sm:w-72 rounded-lg border border-border bg-card py-1.5 pl-8 pr-16 text-xs text-fg placeholder:text-muted/60 outline-none transition-all focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/20"
               />
               <div className="absolute right-1 flex items-center">
                 {p.importQuery.trim() ? (

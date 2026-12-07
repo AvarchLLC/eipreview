@@ -124,7 +124,7 @@ export function checkCommonTypos(body: string, bodyStartLine: number): Validatio
     while ((m = wordRe.exec(prose)) !== null) {
       const word = m[1];
       const lower = word.toLowerCase();
-      const fix = COMMON_TYPOS[lower];
+      const fix = Object.hasOwn(COMMON_TYPOS, lower) ? COMMON_TYPOS[lower] : undefined;
       if (fix && !seen.has(lower)) {
         seen.add(lower);
         messages.push({
