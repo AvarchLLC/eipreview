@@ -10,6 +10,7 @@ import { ShareDraftModal } from "./components/ShareDraftModal";
 import { ResetDraftModal } from "./components/ResetDraftModal";
 import { PrExplorer } from "./components/PrExplorer";
 import { AboutPage } from "./components/AboutPage";
+import { FeaturedPage } from "./components/FeaturedPage";
 import { useTheme } from "./hooks/useTheme";
 import { EMPTY_PROPOSAL, generateMarkdown, parseMarkdown } from "./lib/markdown";
 import { validateProposal } from "./lib/validation";
@@ -81,7 +82,7 @@ export default function App() {
 
   // URL and routing state
   const initialRoute = useMemo(() => parseCurrentRoute(), []);
-  const [page, setPage] = useState<"landing" | "editor">(initialRoute.page);
+  const [page, setPage] = useState<"landing" | "featured" | "editor">(initialRoute.page);
   const [tab, setTab] = useState<TabMode>(initialRoute.tab);
   const [repo, setRepo] = useState<RepoKind>(initialRoute.repo);
   const [view, setView] = useState<ViewMode>("split");
@@ -507,7 +508,7 @@ export default function App() {
   // Unified Navigation with circular view transitions
   const navigateTo = useCallback(
     (
-      destination: { page: "landing" | "editor"; tab?: TabMode; repo?: RepoKind; query?: string },
+      destination: { page: "landing" | "featured" | "editor"; tab?: TabMode; repo?: RepoKind; query?: string },
       event?: React.MouseEvent | MouseEvent
     ) => {
       const targetPage = destination.page;
@@ -677,7 +678,18 @@ export default function App() {
   if (page === "landing") {
     return (
       <AboutPage
-        onNavigate={(dest, e) => navigateTo({ page: "editor", ...dest }, e)}
+        onNavigate={(dest, e) => navigateTo({ page: dest.page ?? "editor", ...dest }, e)}
+        theme={theme}
+        onToggleTheme={toggle}
+      />
+    );
+  }
+
+  // Render the Featured Page if on /featured
+  if (page === "featured") {
+    return (
+      <FeaturedPage
+        onNavigate={(dest, e) => navigateTo({ page: dest.page ?? "editor", ...dest }, e)}
         theme={theme}
         onToggleTheme={toggle}
       />
@@ -976,6 +988,13 @@ export default function App() {
                 className="text-muted hover:text-fg transition-colors cursor-pointer"
               >
                 Launch Workspace
+              </button>
+              <span className="text-muted/40">·</span>
+              <button
+                onClick={(e) => navigateTo({ page: "featured" }, e)}
+                className="text-muted hover:text-fg transition-colors cursor-pointer"
+              >
+                Featured
               </button>
               <span className="text-muted/40">·</span>
               <a

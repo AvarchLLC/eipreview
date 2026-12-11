@@ -18,7 +18,7 @@ import type { RepoKind, TabMode } from "../lib/types";
 
 interface Props {
   onNavigate: (
-    destination: { tab: TabMode; repo?: RepoKind; query?: string },
+    destination: { page?: "landing" | "featured" | "editor"; tab?: TabMode; repo?: RepoKind; query?: string },
     event?: React.MouseEvent
   ) => void;
   theme: "light" | "dark";
@@ -112,6 +112,12 @@ export function AboutPage({ onNavigate, theme, onToggleTheme }: Props) {
                 className="px-2.5 py-1.5 rounded-md hover:text-fg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 Import (/import)
+              </button>
+              <button
+                onClick={(e) => onNavigate({ page: "featured" }, e)}
+                className="px-2.5 py-1.5 rounded-md hover:text-fg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                Featured
               </button>
             </nav>
 
@@ -434,6 +440,13 @@ export function AboutPage({ onNavigate, theme, onToggleTheme }: Props) {
               className="text-muted hover:text-fg transition-colors cursor-pointer"
             >
               Launch Workspace
+            </button>
+            <span className="text-muted/40">·</span>
+            <button
+              onClick={(e) => onNavigate({ page: "featured" }, e)}
+              className="text-muted hover:text-fg transition-colors cursor-pointer"
+            >
+              Featured
             </button>
             <span className="text-muted/40">·</span>
             <a

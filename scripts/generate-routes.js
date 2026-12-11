@@ -36,6 +36,12 @@ const routes = [
     desc: "The browser-native workspace for authoring, reviewing, and editing Ethereum Improvement Proposals.",
     canonical: "https://eipreview.com/about",
   },
+  {
+    path: "featured",
+    title: "Featured — EIP Review",
+    desc: "Platforms, ecosystem directories, and publications where EIP Review is featured or integrated.",
+    canonical: "https://eipreview.com/featured",
+  },
 ];
 
 for (const r of routes) {

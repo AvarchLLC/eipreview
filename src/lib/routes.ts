@@ -1,7 +1,7 @@
 import type { RepoKind, TabMode } from "./types";
 
 export interface ParsedRoute {
-  page: "landing" | "editor";
+  page: "landing" | "featured" | "editor";
   tab: TabMode;
   repo: RepoKind;
   query?: string;
@@ -31,6 +31,11 @@ export function parseCurrentRoute(): ParsedRoute {
   // 1. Landing / About Page
   if (path === "/" || path === "" || path === "/about") {
     return { page: "landing", tab: "new", repo: initialRepo };
+  }
+
+  // 1b. Featured Page (/featured)
+  if (path === "/featured") {
+    return { page: "featured", tab: "new", repo: initialRepo };
   }
 
   // 2. New Proposal (/new, /new/eip, /new/erc, /new/rip)
@@ -85,13 +90,14 @@ export function parseCurrentRoute(): ParsedRoute {
  * Builds the canonical pathname for a given application state.
  */
 export function buildRouteUrl(state: {
-  page: "landing" | "editor";
+  page: "landing" | "featured" | "editor";
   tab: TabMode;
   repo: RepoKind;
   query?: string;
   commit?: string;
 }): string {
   if (state.page === "landing") return "/";
+  if (state.page === "featured") return "/featured";
 
   if (state.tab === "new") {
     return state.repo !== "eip" ? `/new?repo=${state.repo}` : "/new";

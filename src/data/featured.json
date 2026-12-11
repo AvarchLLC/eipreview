@@ -1,0 +1,15 @@
+{
+  "$schema": "./featured.schema.json",
+  "entries": [
+    {
+      "id": "eipsinsight",
+      "name": "EIPsInsight",
+      "url": "https://eipsinsight.com",
+      "category": "Ecosystem Tooling",
+      "description": "Ethereum standards analytics, Office Hours review board, and protocol upgrade tracker.",
+      "logo": "/featured/eipsinsight.png",
+      "featured": true,
+      "addedAt": "2026-12-11"
+    }
+  ]
+}
