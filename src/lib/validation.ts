@@ -356,9 +356,11 @@ export function validateProposal(md: string, opts: ValidateOptions = {}): Valida
   // Template artifacts
   const comment = body.match(/<!--[\s\S]*?-->/);
   if (comment) m.push({ level: "warning", category: "ci", message: `Found HTML comment(s), delete all template comments before submitting`, section: "Sections", line: lineOf(md, bodyStart + (comment.index ?? 0)) });
-  for (const { re, name } of [{ re: /\bTODO\b/, name: "TODO" }, { re: /\bFIXME\b/, name: "FIXME" }, { re: /\bplaceholder\b/i, name: '"placeholder"' }]) {
+  const malformedComment = body.match(/<--[\s\S]*?-->/);
+  if (malformedComment) m.push({ level: "warning", category: "authoring", message: `Found a template/comment marker "${malformedComment[0]}", remove it before submitting`, section: "Sections", line: lineOf(md, bodyStart + (malformedComment.index ?? 0)) });
+  for (const { re, name } of [{ re: /\bTODO\b/i, name: "TODO" }, { re: /\bFIXME\b/i, name: "FIXME" }, { re: /\bplaceholder\b/i, name: '"placeholder"' }]) {
     const mm = body.match(re);
-    if (mm) m.push({ level: "warning", category: "authoring", message: `Found a "${name}" marker, remove it before submitting`, section: "Sections", line: lineOf(md, bodyStart + (mm.index ?? 0)) });
+    if (mm) m.push({ level: "warning", category: "authoring", message: `Found a "${name}" marker (${mm[0]}), remove it before submitting`, section: "Sections", line: lineOf(md, bodyStart + (mm.index ?? 0)) });
   }
 
   // Normative language (eipw has no RFC 2119 lint, this is our authoring guidance)
