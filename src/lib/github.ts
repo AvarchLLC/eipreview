@@ -153,11 +153,14 @@ export async function importPr(
   // Strategy A2: Try EIPsInsight authenticated import-pr endpoint (CORS-enabled, zero IP rate limit)
   if (proposalFiles.length === 0) {
     try {
-      const importUrl = `https://eipsinsight.com/api/eip-builder/import-pr?repo=${encodeURIComponent(target)}&pr=${encodeURIComponent(pr)}`;
+      const importUrl = `https://eipsinsight.com/api/eip-builder/import-pr?repo=${encodeURIComponent(repo)}&pr=${encodeURIComponent(pr)}`;
       const importRes = await fetch(importUrl);
       if (importRes.ok) {
         const importData = await importRes.json();
-        if (importData?.filename) {
+        if (
+          importData?.filename &&
+          (!importData?.repo || String(importData.repo).toLowerCase() === target.toLowerCase())
+        ) {
           proposalFiles.push(String(importData.filename));
         }
       }
@@ -196,16 +199,19 @@ export async function importPr(
     }
   }
 
-  // Strategy D: Probe common placeholder filename (eip-0000.md / erc-0000.md / rip-0000.md) for new proposals
+  // Strategy D: Probe common placeholder filenames (0000 / 9999) for new proposals without a number in title
   if (proposalFiles.length === 0 && meta.headSha) {
-    const placeholderPath = RAW_PATH[repo]("0000");
-    try {
-      const probeRes = await fetch(`https://raw.githubusercontent.com/${target}/${commitSha?.trim() || meta.headSha}/${placeholderPath}`, { method: "HEAD" });
-      if (probeRes.ok) {
-        proposalFiles.push(placeholderPath);
+    for (const placeholder of ["0000", "9999"]) {
+      const placeholderPath = RAW_PATH[repo](placeholder);
+      try {
+        const probeRes = await fetch(`https://raw.githubusercontent.com/${target}/${commitSha?.trim() || meta.headSha}/${placeholderPath}`, { method: "HEAD" });
+        if (probeRes.ok) {
+          proposalFiles.push(placeholderPath);
+          break;
+        }
+      } catch {
+        // ignore
       }
-    } catch {
-      // ignore
     }
   }
 

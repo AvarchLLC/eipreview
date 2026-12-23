@@ -288,15 +288,20 @@ export default function App() {
       overrideRepo?: RepoKind,
       overrideCommit?: string
     ) => {
-      const activeTab = overrideTab || tab;
+      let activeTab = overrideTab || tab;
       let activeRepo = overrideRepo || repo;
       const raw = overrideQuery !== undefined ? overrideQuery : importQuery;
 
       let q = "";
       let targetCommit = overrideCommit;
-      if (activeTab === "pr") {
+      const looksLikePrUrl = /github\.com\/ethereum\/.*\/pull\/|\/review\/|\/pr\//i.test(raw);
+      if (activeTab === "pr" || looksLikePrUrl) {
         const parsed = parsePrInput(raw);
         if (parsed.prNumber) {
+          if (looksLikePrUrl && activeTab !== "pr") {
+            activeTab = "pr";
+            setTab("pr");
+          }
           q = parsed.prNumber;
           if (parsed.repo && !overrideRepo) activeRepo = parsed.repo;
           if (parsed.commitSha && !targetCommit) targetCommit = parsed.commitSha;

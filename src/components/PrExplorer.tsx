@@ -183,9 +183,17 @@ export function PrExplorer({ repo, onSelectRepo, onSelectPr, loadingPrNumber }: 
     return { waitingAuthor, waitingEditor, drafts, ready };
   }, [prs]);
 
+  // Detect if the main search box contains a GitHub PR / commit URL
+  const parsedSearchPr = useMemo(() => {
+    if (!searchQuery.includes("/") && !searchQuery.toLowerCase().includes("github.com")) {
+      return {};
+    }
+    return parsePrInput(searchQuery);
+  }, [searchQuery]);
+
   // Filtered PR list
   const filteredPrs = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = (parsedSearchPr.prNumber || searchQuery).trim().toLowerCase();
     return prs.filter((pr) => {
       // 1. Tag / Status filter
       if (selectedTag === "drafts" && !pr.isDraft) return false;
@@ -306,7 +314,13 @@ export function PrExplorer({ repo, onSelectRepo, onSelectPr, loadingPrNumber }: 
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={`Search ${activeRepoInfo.name} PRs by title, author, or #…`}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && parsedSearchPr.prNumber) {
+                  e.preventDefault();
+                  onSelectPr(Number(parsedSearchPr.prNumber), parsedSearchPr.repo, parsedSearchPr.commitSha);
+                }
+              }}
+              placeholder={`Search ${activeRepoInfo.name} PRs by title, author, #, or GitHub URL…`}
               className="w-full rounded-xl border border-border bg-card py-2 pl-9 pr-8 text-xs text-fg placeholder:text-muted/60 outline-none transition-all focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/20"
             />
             {searchQuery && (
@@ -471,21 +485,40 @@ export function PrExplorer({ repo, onSelectRepo, onSelectPr, loadingPrNumber }: 
           </div>
           <p className="text-sm font-semibold text-fg">No pull requests match your filter</p>
           <p className="text-xs text-muted max-w-sm mx-auto">
-            {searchQuery
+            {parsedSearchPr.prNumber
+              ? `PR #${parsedSearchPr.prNumber} isn't in the currently loaded list.`
+              : searchQuery
               ? `No PRs found matching "${searchQuery}". Try searching for a different number, author, or keyword.`
               : "No open pull requests found in this category."}
           </p>
-          {(searchQuery || selectedTag !== "all") && (
-            <button
-              onClick={() => {
-                setSearchQuery("");
-                setSelectedTag("all");
-              }}
-              className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-zinc-50 dark:bg-zinc-800/60 px-3.5 py-1.5 text-xs font-semibold text-fg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-            >
-              Reset filters
-            </button>
-          )}
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+            {parsedSearchPr.prNumber && (
+              <button
+                onClick={() =>
+                  onSelectPr(Number(parsedSearchPr.prNumber), parsedSearchPr.repo, parsedSearchPr.commitSha)
+                }
+                disabled={Boolean(loadingPrNumber)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <span>
+                  Load PR #{parsedSearchPr.prNumber}
+                  {parsedSearchPr.repo ? ` (${parsedSearchPr.repo.toUpperCase()}s)` : ""}
+                </span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {(searchQuery || selectedTag !== "all") && (
+              <button
+                onClick={() => {
+                  setSearchQuery("");
+                  setSelectedTag("all");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-zinc-50 dark:bg-zinc-800/60 px-3.5 py-1.5 text-xs font-semibold text-fg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                Reset filters
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="space-y-3">
