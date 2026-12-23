@@ -438,6 +438,9 @@ export function validateProposal(md: string, opts: ValidateOptions = {}): Valida
   const bodyWithoutFences = body.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, (match) =>
     match.replace(/[^\n]/g, " ")
   );
+  const bodyWithoutCode = bodyWithoutFences.replace(/`[^`\n]*`|https?:\/\/\S+/g, (match) =>
+    match.replace(/[^\n]/g, " ")
+  );
   const firstNonEmptyBodyLine = body.split(/\r?\n/).find((l) => l.trim() !== "");
   if (firstNonEmptyBodyLine && !/^##\s+/.test(firstNonEmptyBodyLine)) {
     m.push({
@@ -449,7 +452,7 @@ export function validateProposal(md: string, opts: ValidateOptions = {}): Valida
     });
   }
 
-  const badRef = bodyWithoutFences.match(/\b(eip|erc)\s*\d+\b/i);
+  const badRef = bodyWithoutCode.match(/\b(eip|erc)\s*\d+\b/i);
   if (badRef) {
     const prefix = badRef[1].toUpperCase();
     m.push({
@@ -472,7 +475,7 @@ export function validateProposal(md: string, opts: ValidateOptions = {}): Valida
     });
   }
 
-  const smartQuote = bodyWithoutFences.match(/[\u201C\u201D\u2018\u2019]/);
+  const smartQuote = bodyWithoutCode.match(/[\u201C\u201D\u2018\u2019]/);
   if (smartQuote) {
     m.push({
       level: "error",
@@ -499,7 +502,7 @@ export function validateProposal(md: string, opts: ValidateOptions = {}): Valida
     }
   }
 
-  const latex = bodyWithoutFences.match(/\$[^$]+\$/) || bodyWithoutFences.match(/\\\(.*?\\\)/);
+  const latex = bodyWithoutCode.match(/\$[^$]+\$/) || bodyWithoutCode.match(/\\\(.*?\\\)/);
   if (latex) m.push({ level: "warning", category: "authoring", message: `LaTeX math ($...$) renders literally, use code spans like \`2**24\` instead`, section: "Prose & Style", line: lineOf(md, bodyStart + (latex.index ?? 0)) });
 
   // Markdownlint rules (config/.markdownlint.yaml parity)

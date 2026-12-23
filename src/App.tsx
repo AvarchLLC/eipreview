@@ -184,6 +184,27 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [tab, repo, data, markdown, lastEdited, isDraftEmpty]);
 
+  // Real-time debounced validation as the user edits
+  useEffect(() => {
+    if (tab === "pr" && !importedPr) return;
+    if (isDraftEmpty) {
+      setMessages([]);
+      setValidated(false);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const filename = tab === "pr" ? importedPr?.filename : undefined;
+      const prAuthor = tab === "pr" ? importedPr?.prAuthor : undefined;
+      const proposalFiles = tab === "pr" ? importedPr?.proposalFiles : undefined;
+      const result = validateProposal(markdown, { repo, filename, prAuthor, proposalFiles });
+      setMessages(result.messages);
+      setValidated(result.messages.every((m) => m.level !== "error"));
+    }, 250);
+
+    return () => window.clearTimeout(timer);
+  }, [markdown, repo, tab, importedPr, isDraftEmpty]);
+
   // Auto-dismiss toast notification after 7s
   useEffect(() => {
     if (!toastMessage) return;
