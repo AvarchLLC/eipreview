@@ -14,7 +14,7 @@ import { FeaturedPage } from "./components/FeaturedPage";
 import { useTheme } from "./hooks/useTheme";
 import { EMPTY_PROPOSAL, generateMarkdown, parseMarkdown } from "./lib/markdown";
 import { validateProposal } from "./lib/validation";
-import { fixMarkdownFormatting } from "./lib/markdownLint";
+import { fixMarkdownFormatting, isAutoFixableMessage } from "./lib/markdownLint";
 import { fetchPrCommits, fetchPrFileAtCommit, fetchProposal, importPr, repoFromFilename } from "./lib/github";
 import { parseCurrentRoute, buildRouteUrl, parsePrInput } from "./lib/routes";
 import {
@@ -204,6 +204,39 @@ export default function App() {
 
     return () => window.clearTimeout(timer);
   }, [markdown, repo, tab, importedPr, isDraftEmpty]);
+
+  // Power-user keyboard shortcuts (⌘K search, ⌘⇧V / ⌘↵ validate, Esc close modals)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (showValidation) setShowValidation(false);
+        else if (showGuide) setShowGuide(false);
+        else if (showCreatePr) setShowCreatePr(false);
+        else if (showShareModal) setShowShareModal(false);
+        else if (showResetModal) setShowResetModal(false);
+        return;
+      }
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const lower = e.key.toLowerCase();
+      if (lower === "k") {
+        const input = document.querySelector<HTMLInputElement>('[data-eipreview-search="true"]');
+        if (input) {
+          e.preventDefault();
+          input.focus();
+          input.select();
+        }
+        return;
+      }
+      if ((e.shiftKey && lower === "v") || e.key === "Enter") {
+        if (!(tab === "pr" && !importedPr) && !isDraftEmpty) {
+          e.preventDefault();
+          validate();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showValidation, showGuide, showCreatePr, showShareModal, showResetModal, tab, importedPr, isDraftEmpty]);
 
   // Auto-dismiss toast notification after 7s
   useEffect(() => {
@@ -817,6 +850,8 @@ export default function App() {
             validating={validating}
             validated={validated}
             issueCount={issueCount}
+            fixableCount={messages.filter(isAutoFixableMessage).length}
+            onAutoFix={handleAutoFix}
             onShowIssues={() => setShowValidation(true)}
             isDraftEmpty={isDraftEmpty}
           />
@@ -869,7 +904,7 @@ export default function App() {
             )}
             {showOutput && (
               <div className={cn("bg-card", effectiveView === "split" ? "w-1/2" : "w-full")}>
-                <OutputPane markdown={markdown} repo={repo} />
+                <OutputPane markdown={markdown} repo={repo} filesChanged={importedPr?.filesChanged} />
               </div>
             )}
           </div>

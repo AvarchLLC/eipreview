@@ -13,6 +13,7 @@ import {
   Search,
   Share2,
   Sparkles,
+  Wand2,
 } from "lucide-react";
 import type { RepoKind, TabMode, ViewMode } from "../lib/types";
 import { cn } from "../lib/cn";
@@ -40,6 +41,8 @@ interface Props {
   validating: boolean;
   validated: boolean;
   issueCount: number;
+  fixableCount?: number;
+  onAutoFix?: () => void;
   onShowIssues: () => void;
   isDraftEmpty: boolean;
   hasActivePr?: boolean;
@@ -107,10 +110,11 @@ export function Toolbar(p: Props) {
             <div className="relative flex items-center">
               <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted/60" />
               <input
+                data-eipreview-search="true"
                 value={p.importQuery}
                 onChange={(e) => p.setImportQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && p.onImport()}
-                placeholder={p.tab === "pr" ? "PR # or GitHub PR/commit URL…" : `${p.repo.toUpperCase()} number (e.g. 1559)`}
+                placeholder={p.tab === "pr" ? "PR # or GitHub PR/commit URL… (⌘K)" : `${p.repo.toUpperCase()} number (e.g. 1559) (⌘K)`}
                 className="w-56 sm:w-72 rounded-lg border border-border bg-card py-1.5 pl-8 pr-16 text-xs text-fg placeholder:text-muted/60 outline-none transition-all focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/20"
               />
               <div className="absolute right-1 flex items-center">
@@ -236,7 +240,7 @@ export function Toolbar(p: Props) {
         {p.issueCount > 0 && !p.validated && (
           <button
             onClick={p.onShowIssues}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-warning/30 bg-warning-soft px-2.5 py-1.5 text-xs font-medium text-warning hover:opacity-90 transition-opacity shadow-2xs"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-warning/30 bg-warning-soft px-2.5 py-1.5 text-xs font-medium text-warning hover:opacity-90 transition-opacity shadow-2xs cursor-pointer"
           >
             <AlertCircle className="h-3.5 w-3.5" />
             <span>
@@ -244,6 +248,17 @@ export function Toolbar(p: Props) {
             </span>
           </button>
         )}
+
+        {p.fixableCount && p.fixableCount > 0 && p.onAutoFix ? (
+          <button
+            onClick={p.onAutoFix}
+            title={`Auto-fix ${p.fixableCount} formatting, quote, proposal ref, or RFC link issue${p.fixableCount === 1 ? "" : "s"}`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 dark:border-indigo-700/60 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors shadow-2xs cursor-pointer"
+          >
+            <Wand2 className="h-3.5 w-3.5" />
+            <span>Fix {p.fixableCount}</span>
+          </button>
+        ) : null}
 
         {p.validated && p.issueCount === 0 && (
           <span className="inline-flex items-center gap-1.5 rounded-lg border border-success/30 bg-success-soft px-2.5 py-1.5 text-xs font-medium text-success shadow-2xs">

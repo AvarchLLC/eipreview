@@ -58,6 +58,13 @@ export interface PrCommit {
   date: string;
 }
 
+export interface PrFileDiff {
+  filename: string;
+  additions: number;
+  deletions: number;
+  patch: string;
+}
+
 export interface ImportedPr {
   repo: string;
   prNumber: number;
@@ -67,6 +74,7 @@ export interface ImportedPr {
   prState: "merged" | "draft" | "closed" | "open";
   filename: string;
   proposalFiles?: string[];
+  filesChanged?: PrFileDiff[];
   headSha?: string;
   commitSha?: string;
 }

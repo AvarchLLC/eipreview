@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { RepoKind, ValidationMessage } from "../lib/types";
 import { formatReviewComment } from "../lib/formatReviewComment";
+import { isAutoFixableMessage } from "../lib/markdownLint";
 import { cn } from "../lib/cn";
 
 interface Props {
@@ -50,21 +51,7 @@ export function ValidationDialog({
   const [activeTab, setActiveTab] = useState<"findings" | "markdown">("findings");
   const [copied, setCopied] = useState(false);
 
-  const AUTO_FIXABLE_FIELDS = new Set([
-    "MD018",
-    "MD019",
-    "MD022",
-    "MD023",
-    "MD031",
-    "MD032",
-    "MD038",
-    "MD047",
-  ]);
-  const hasAutoFixable = messages.some(
-    (m) =>
-      (m.field && AUTO_FIXABLE_FIELDS.has(m.field)) ||
-      m.message.includes("Smart/curly quotes")
-  );
+  const hasAutoFixable = messages.some(isAutoFixableMessage);
 
   const counts = {
     error: messages.filter((m) => m.level === "error").length,

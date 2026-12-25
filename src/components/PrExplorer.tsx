@@ -261,10 +261,11 @@ export function PrExplorer({ repo, onSelectRepo, onSelectPr, loadingPrNumber }: 
           <div className="relative flex items-center">
             <span className="pointer-events-none absolute left-3 text-xs text-muted font-mono font-medium">#</span>
             <input
+              data-eipreview-search="true"
               type="text"
               value={directNumber}
               onChange={(e) => setDirectNumber(e.target.value)}
-              placeholder="PR # or GitHub URL"
+              placeholder="PR # or GitHub URL (⌘K)"
               className="w-40 sm:w-52 rounded-xl border border-border bg-card py-2 pl-7 pr-3 text-xs text-fg placeholder:text-muted/60 outline-none transition-all focus:border-violet-500/60 focus:ring-1 focus:ring-violet-500/20"
             />
           </div>

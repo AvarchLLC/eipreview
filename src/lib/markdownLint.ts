@@ -366,8 +366,31 @@ export function lintMarkdownBody(
  * - MD032: Ensure blank lines above and below lists
  * - MD038: Trim spaces inside inline code spans
  * - Smart quotes: Convert curly quotes (“ ” ‘ ’) to straight quotes outside code
+ * - Proposal refs: Unwrap backticked EIP/ERC refs & hyphenate eip1559 -> EIP-1559
+ * - RFC 2119/8174: Auto-link bare RFC 2119 / RFC 8174 references
  * - MD047: Ensure a single trailing newline
  */
+const AUTO_FIXABLE_CODES = new Set([
+  "MD018",
+  "MD019",
+  "MD022",
+  "MD023",
+  "MD031",
+  "MD032",
+  "MD038",
+  "MD047",
+]);
+
+/** Whether a validation finding can be automatically fixed by fixMarkdownFormatting(). */
+export function isAutoFixableMessage(m: ValidationMessage): boolean {
+  if (m.field && AUTO_FIXABLE_CODES.has(m.field)) return true;
+  if (m.message.includes("Smart/curly quotes")) return true;
+  if (m.message.includes("must not be wrapped in backticks")) return true;
+  if (m.message.includes("with a hyphen, not")) return true;
+  if (m.message.includes("missing markdown links to https://www.rfc-editor.org/rfc/rfc2119")) return true;
+  return false;
+}
+
 export function fixMarkdownFormatting(fullMarkdown: string): string {
   const normalized = fullMarkdown.replace(/\r\n/g, "\n");
   const fmMatch = normalized.match(/^(---\n[\s\S]*?\n---\n?)/);
@@ -422,20 +445,33 @@ export function fixMarkdownFormatting(fullMarkdown: string): string {
       continue;
     }
 
-    // MD038: Trim leading/trailing spaces inside inline code spans, and convert smart quotes outside code
+    // MD038 + backticked proposal refs + smart quotes + un-hyphenated proposal refs + RFC links
     const parts = line.split(/(`[^`]*`)/g);
     line = parts
       .map((part) => {
         if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
           const inner = part.slice(1, -1);
+          const backtickRef = inner.trim().match(/^(eip|erc)-(\d+)$/i);
+          if (backtickRef) {
+            return `${backtickRef[1].toUpperCase()}-${backtickRef[2]}`;
+          }
           if (inner.trim().length > 0 && !inner.startsWith("`") && !inner.endsWith("`")) {
             return `\`${inner.trim()}\``;
           }
           return part;
         }
         return part
-          .replace(/[\u201C\u201D]/g, '"')
-          .replace(/[\u2018\u2019]/g, "'");
+          .split(/(https?:\/\/\S+|\[[^\]]+\]\([^)]+\))/g)
+          .map((seg) => {
+            if (/^(?:https?:\/\/|\[)/.test(seg)) return seg;
+            return seg
+              .replace(/[\u201C\u201D]/g, '"')
+              .replace(/[\u2018\u2019]/g, "'")
+              .replace(/\b(eip|erc)\s*(\d+)\b/gi, (_, p: string, n: string) => `${p.toUpperCase()}-${n}`)
+              .replace(/\bRFC\s*2119\b/g, "[RFC 2119](https://www.rfc-editor.org/rfc/rfc2119)")
+              .replace(/\bRFC\s*8174\b/g, "[RFC 8174](https://www.rfc-editor.org/rfc/rfc8174)");
+          })
+          .join("");
       })
       .join("");
 

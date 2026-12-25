@@ -136,6 +136,25 @@ function SectionTextarea({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onScroll={syncScroll}
+        onKeyDown={(e) => {
+          if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+          const key = e.key.toLowerCase();
+          const wrap =
+            key === "b" ? "**" : key === "i" ? "*" : key === "e" ? "`" : null;
+          if (!wrap) return;
+          e.preventDefault();
+          const el = e.currentTarget;
+          const start = el.selectionStart;
+          const end = el.selectionEnd;
+          const selected = value.slice(start, end);
+          const next =
+            value.slice(0, start) + wrap + selected + wrap + value.slice(end);
+          onChange(next);
+          window.requestAnimationFrame(() => {
+            el.focus();
+            el.setSelectionRange(start + wrap.length, end + wrap.length);
+          });
+        }}
         rows={rows}
         placeholder={placeholder}
         spellCheck={false}

@@ -1,4 +1,4 @@
-import type { ImportedPr, PrCommit, RepoKind } from "./types";
+import type { ImportedPr, PrCommit, PrFileDiff, RepoKind } from "./types";
 
 // All requests go straight to GitHub from the browser. raw.githubusercontent.com
 // and api.github.com both send permissive CORS headers, so no backend is needed.
@@ -36,6 +36,35 @@ export async function fetchProposal(
 
 interface PrFile {
   filename: string;
+  additions?: number;
+  deletions?: number;
+  patch?: string;
+}
+
+/** Parse a unified git diff string into per-file diffs with +/- line counts. */
+function parseUnifiedDiff(diffText: string): PrFileDiff[] {
+  const chunks = diffText.split(/^diff --git /m).filter((c) => c.trim());
+  const result: PrFileDiff[] = [];
+
+  for (const chunk of chunks) {
+    const plusMatch = chunk.match(/^\+\+\+ b\/(.+)$/m);
+    const headerMatch = chunk.match(/^a\/.+? b\/(.+)$/m);
+    const filename = (plusMatch?.[1] ?? headerMatch?.[1] ?? "").trim();
+    if (!filename || filename === "/dev/null") continue;
+
+    const hunkIdx = chunk.indexOf("@@");
+    const patch = hunkIdx !== -1 ? chunk.slice(hunkIdx).trimEnd() : "";
+    let additions = 0;
+    let deletions = 0;
+    if (patch) {
+      for (const line of patch.split("\n")) {
+        if (line.startsWith("+") && !line.startsWith("+++")) additions++;
+        else if (line.startsWith("-") && !line.startsWith("---")) deletions++;
+      }
+    }
+    result.push({ filename, additions, deletions, patch });
+  }
+  return result;
 }
 
 interface RawPrMeta {
@@ -128,6 +157,7 @@ export async function importPr(
 
   // 3. Stage 3: Determine which proposal files are changed in this PR
   const proposalFiles: string[] = [];
+  let filesChanged: PrFileDiff[] = [];
 
   // Strategy A: Fetch PR diff (No API rate limits)
   const diffUrl = isLocal
@@ -138,11 +168,10 @@ export async function importPr(
     const diffRes = await fetch(diffUrl);
     if (diffRes.ok) {
       const diffText = await diffRes.text();
-      const matches = diffText.matchAll(/^\+\+\+ b\/(.+)$/gm);
-      for (const m of matches) {
-        const fn = m[1].trim();
-        if (PROPOSAL_FILE_RE.test(fn) || (fn.endsWith(".md") && !fn.includes(".github"))) {
-          if (!proposalFiles.includes(fn)) proposalFiles.push(fn);
+      filesChanged = parseUnifiedDiff(diffText);
+      for (const f of filesChanged) {
+        if (PROPOSAL_FILE_RE.test(f.filename) || (f.filename.endsWith(".md") && !f.filename.includes(".github"))) {
+          if (!proposalFiles.includes(f.filename)) proposalFiles.push(f.filename);
         }
       }
     }
@@ -175,6 +204,14 @@ export async function importPr(
       const filesRes = await fetch(`https://api.github.com/repos/${target}/pulls/${pr}/files?per_page=100`, { headers });
       if (filesRes.ok) {
         const files: PrFile[] = await filesRes.json();
+        if (filesChanged.length === 0) {
+          filesChanged = files.map((f) => ({
+            filename: f.filename,
+            additions: f.additions ?? 0,
+            deletions: f.deletions ?? 0,
+            patch: f.patch ?? "",
+          }));
+        }
         for (const f of files) {
           if (PROPOSAL_FILE_RE.test(f.filename) || f.filename.endsWith(".md")) {
             if (!proposalFiles.includes(f.filename)) proposalFiles.push(f.filename);
@@ -238,6 +275,7 @@ export async function importPr(
     prState: meta.state,
     filename: primary,
     proposalFiles: proposalFiles.length > 1 ? proposalFiles : undefined,
+    filesChanged: filesChanged.length > 0 ? filesChanged : undefined,
     headSha: meta.headSha,
     commitSha: targetSha,
     markdown,
